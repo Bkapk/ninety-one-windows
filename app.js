@@ -1,8 +1,9 @@
-import { addDays, dayNumber, simulate } from './model.js';
+import { addDays, changePrompt, compose, dayNumber, imagePrompt, simulate } from './model.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const NET = { x: 'X', li: 'LinkedIn' };
+const NET = { x: 'X', li: 'LinkedIn', reply: 'the first reply' };
+const LANGS = { mix: 'Recommended mix', en: 'English', sq: 'Albanian', both: 'Both' };
 const NAME = 'Thirteen Weeks', app = $('#app');
 let plan, S, filter = { net: 'all', pillar: 'all' }, editing = null, focusHref = null;
 
@@ -11,12 +12,13 @@ const store = {
   get: k => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch { toast('This browser is not saving progress'); return false; } },
 };
-const fresh = () => ({ posted: {}, tasks: {}, edits: {}, log: {}, miles: {}, sim: {}, start: plan.config.start });
+const fresh = () => ({ posted: {}, tasks: {}, edits: {}, log: {}, miles: {}, sim: {}, langs: {}, asks: {}, lang: 'mix', start: plan.config.start });
 const save = () => store.set('w91', JSON.stringify(S));
 // Progress can arrive from a link, so keep only the shape the page knows.
 function clean(o) {
   const f = fresh(), obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
-  for (const k of ['posted', 'tasks', 'edits', 'log', 'miles', 'sim']) f[k] = obj(o?.[k]);
+  for (const k of ['posted', 'tasks', 'edits', 'log', 'miles', 'sim', 'langs', 'asks']) f[k] = obj(o?.[k]);
+  if (LANGS[o?.lang]) f.lang = o.lang;
   if (/^\d{4}-\d\d-\d\d$/.test(o?.start)) f.start = o.start;
   return f;
 }
@@ -61,7 +63,7 @@ async function boot() {
 async function receive(code) {
   try {
     const incoming = clean(JSON.parse(new TextDecoder().decode(await squeeze(fromUrl(code), DecompressionStream))));
-    if (!Object.keys({ ...S.posted, ...S.tasks, ...S.edits, ...S.log, ...S.miles }).length || confirm('Replace the progress on this device with the progress from the link?')) { S = incoming; save(); toast('Progress copied to this device'); }
+    if (!Object.keys({ ...S.posted, ...S.tasks, ...S.edits, ...S.log, ...S.miles, ...S.asks, ...S.langs }).length || confirm('Replace the progress on this device with the progress from the link?')) { S = incoming; save(); toast('Progress copied to this device'); }
   } catch { toast('That progress link is damaged. Copy it again.'); }
 }
 
@@ -77,7 +79,13 @@ const today = () => dayNumber(S.start);
 const postsOn = d => plan.posts.filter(p => p.day === d);
 const nets = p => ['x', 'li'].filter(n => p[n]);
 const done = p => nets(p).every(n => S.posted[p.id]?.[n]);
-const text = (p, n) => S.edits[`${p.id}:${n}`] ?? p[n];
+// A post's own choice wins, then the default for the whole plan, then the theme's recommendation.
+const langOf = p => LANGS[S.langs[p.id]] && S.langs[p.id] !== 'mix' ? S.langs[p.id] : S.lang !== 'mix' ? S.lang : plan.config.pillars[p.pillar].lang || 'en';
+const editKey = (p, n) => `${p.id}:${n}` + (langOf(p) === 'en' ? '' : ':' + langOf(p));
+const original = (p, n) => compose(p, langOf(p))[n];
+const mine = (p, n) => { const e = S.edits[editKey(p, n)]; return typeof e === 'string' ? { t: e } : e; };
+const text = (p, n) => mine(p, n)?.t ?? original(p, n);
+const texts = p => ({ lang: langOf(p), x: p.x && text(p, 'x'), li: p.li && text(p, 'li'), reply: original(p, 'reply') && text(p, 'reply') });
 const money = n => n >= 1e6 ? `$${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e4 ? `$${Math.round(n / 1e3)}k` : `$${Math.round(n).toLocaleString('en-US')}`;
 const routine = d => [...(plan.config.setup[d] || []), ...(plan.config.routine[(d - 1) % 7] || [])];
 
@@ -123,14 +131,49 @@ function ruler(d) {
 }
 
 function version(p, n) {
-  const t = text(p, n), fold = n === 'x' ? 280 : 210, key = `${p.id}:${n}`;
+  const t = text(p, n), fold = n === 'x' ? 280 : 210, key = `${p.id}:${n}`, stale = mine(p, n)?.was !== undefined && mine(p, n).was !== original(p, n);
   const cut = t.length > fold ? Math.max(t.lastIndexOf(' ', fold), t.lastIndexOf('\n', fold)) : t.length;
   const body = editing === key
     ? `<label class="sr" for="ed">Your text for ${NET[n]}</label><textarea id="ed" rows="${n === 'x' ? 10 : 22}">${esc(t)}</textarea><div class="row"><button class="primary" data-act="saveedit" data-id="${p.id}" data-net="${n}">Save text</button><button data-act="canceledit">Cancel</button><button class="plain" data-act="reset" data-id="${p.id}" data-net="${n}">Restore original</button></div>`
-    : `<div class="text">${esc(t.slice(0, cut))}${cut < t.length ? `<span class="fold">Cut here in the feed</span>${esc(t.slice(cut).trimStart())}` : ''}</div>
+    : `${stale ? `<p class="check"><strong>The plan has a newer text.</strong> You see your own edit from before. <button class="plain" data-act="reset" data-id="${p.id}" data-net="${n}">Use the new text</button></p>` : ''}<div class="text" lang="${langOf(p) === 'en' ? 'en' : 'sq'}">${esc(t.slice(0, cut))}${cut < t.length ? `<span class="fold">Cut here in the feed</span>${esc(t.slice(cut).trimStart())}` : ''}</div>
       <div class="row"><button class="primary" data-act="copy" data-id="${p.id}" data-net="${n}">Copy text</button><button data-act="edit" data-id="${p.id}" data-net="${n}">Edit</button></div>`;
   return `<section class="version ${n}" aria-label="${NET[n]} version"><h2>${NET[n]}<span>${t.replace(/https?:\/\/\S+/g, 'x'.repeat(n === 'x' ? 23 : 30)).length.toLocaleString('en-US')} characters</span></h2>${body}
-    ${tick(`posted:${p.id}:${n}`, S.posted[p.id]?.[n], `Published on ${NET[n]}`)}</section>`;
+    ${tick(`posted:${p.id}:${n}`, S.posted[p.id]?.[n], `Published on ${NET[n]}`)}${n === 'x' && original(p, 'reply') ? firstReply(p) : ''}</section>`;
+}
+
+const firstReply = p => `<div class="reply"><h3>First reply${langOf(p) === 'both' ? ', in English' : ''}</h3><div class="text">${esc(text(p, 'reply'))}</div><div class="row"><button data-act="copy" data-id="${p.id}" data-net="reply">Copy reply</button></div></div>`;
+
+const seg = (label, items, cur, attrs) => `<div class="seg" role="group" aria-label="${label}">${Object.entries(items).map(([k, v]) => `<button ${attrs(k)} aria-pressed="${k === cur}">${esc(v)}</button>`).join('')}</div>`;
+const mediaOf = p => plan.media.files.filter(f => f.id === p.id && (!f.lang || langOf(p) === 'both' || f.lang === langOf(p)));
+
+/* Two jobs you hand to a new Claude session: make the image, change the post. */
+function studio(p) {
+  const ask = S.asks[p.id] || {}, files = mediaOf(p);
+  return `<div class="studio"><section aria-labelledby="img-${p.id}"><h2 id="img-${p.id}">Image</h2><p>${esc(p.visual)}</p>
+      ${files.length ? `<ul class="media">${files.map(f => `<li data-media="${f.file}"><span class="ph">Loading ${esc(f.name)}</span></li>`).join('')}</ul>` : ''}
+      <button data-act="imgprompt" data-id="${p.id}">Copy image prompt</button>
+      <p class="hint">${files.length ? 'Paste it into a new Claude session to make a different version.' : 'Paste it into a new Claude session. The finished image appears here, ready to download.'}</p></section>
+    <section aria-labelledby="chg-${p.id}"><h2 id="chg-${p.id}"><label for="ask">Change this post</label></h2>
+      <textarea id="ask" data-ask="${p.id}" rows="4" placeholder="Make the first line about clinics, not agencies">${esc(ask.t)}</textarea>
+      <label class="tick"><input type="checkbox" data-fresh="${p.id}" ${ask.fresh ? 'checked' : ''}><span>Replace the whole idea, not only the wording</span></label>
+      <button data-act="chgprompt" data-id="${p.id}">Copy change prompt</button>
+      <p class="hint">Paste it into a new Claude session. It rewrites the post in both languages and updates this site.</p></section></div>`;
+}
+
+const mediaCache = {};
+async function loadMedia() {
+  for (const li of document.querySelectorAll('[data-media]')) {
+    const f = plan.media.files.find(x => x.file === li.dataset.media);
+    try {
+      const url = await (mediaCache[f.file] ??= (async () => {
+        const res = await fetch('media/' + f.file); if (!res.ok) throw Error(res.status);
+        const buf = await res.arrayBuffer(), key = await crypto.subtle.importKey('raw', bytes(plan.media.key), 'AES-GCM', false, ['decrypt']);
+        const type = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', pdf: 'application/pdf', mp4: 'video/mp4' }[f.type];
+        return URL.createObjectURL(new Blob([await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12))], { type }));
+      })());
+      li.innerHTML = `${f.type === 'pdf' ? '' : f.type === 'mp4' ? `<video src="${url}" controls playsinline></video>` : `<img src="${url}" alt="Image for this post: ${esc(f.name)}">`}<a href="${url}" download="${esc(f.name)}">Download ${esc(f.name)}</a>`;
+    } catch { delete mediaCache[f.file]; li.innerHTML = `<span class="ph">${esc(f.name)} did not load. Reload the page to try again.</span>`; }
+  }
 }
 
 function article(p) {
@@ -138,8 +181,10 @@ function article(p) {
   return `<article class="piece ${list.length > 1 ? 'two' : 'one'}">
     <header><p class="kicker">${esc(plan.config.pillars[p.pillar].name)}</p><h1>${esc(p.title)}</h1>${p.goal ? `<p class="stand">${esc(p.goal)}</p>` : ''}</header>
     ${p.check ? `<p class="check"><strong>Before you publish.</strong> ${esc(p.check)}</p>` : ''}
+    <div class="langs">${seg('Language', { en: 'English', sq: 'Albanian', both: 'Both' }, langOf(p), k => `data-act="lang" data-id="${p.id}" data-k="${k}"`)}</div>
     <div class="versions">${list.map(n => version(p, n)).join('')}</div>
-    <dl class="notes"><div><dt>Attach</dt><dd>${esc(p.visual)}</dd></div>${p.reply ? `<div><dt>First reply</dt><dd>${esc(p.reply)} <button class="plain" data-act="copy" data-id="${p.id}" data-net="reply">Copy reply</button></dd></div>` : ''}<div><dt>Source</dt><dd>${esc(p.proof)}</dd></div></dl></article>`;
+    ${studio(p)}
+    <dl class="notes"><div><dt>Source</dt><dd>${esc(p.proof)}</dd></div></dl></article>`;
 }
 
 /* ---------- views ---------- */
@@ -160,11 +205,12 @@ function viewPlan() {
   const sel = (k, label, opts) => `<label>${label}<select data-filter="${k}">${opts.map(([v, t]) => `<option value="${v}" ${filter[k] === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
   const show = p => (filter.net === 'all' || p[filter.net]) && (filter.pillar === 'all' || p.pillar === filter.pillar);
   return `<header class="head"><h1>The plan</h1><p class="stand">${plan.posts.length} posts over thirteen weeks. X every weekday, LinkedIn on Tuesday, Wednesday and Thursday.</p>
-    <div class="filters">${sel('net', 'Network', [['all', 'Both'], ['li', 'LinkedIn'], ['x', 'X']])}${sel('pillar', 'Theme', [['all', 'All themes'], ...Object.entries(plan.config.pillars).map(([k, p]) => [k, p.name])])}</div></header>
+    <div class="filters">${sel('net', 'Network', [['all', 'Both'], ['li', 'LinkedIn'], ['x', 'X']])}${sel('pillar', 'Theme', [['all', 'All themes'], ...Object.entries(plan.config.pillars).map(([k, p]) => [k, p.name])])}</div>
+      <div class="deflang"><p id="dl">Language for the whole plan</p>${seg('Language for the whole plan', LANGS, S.lang, k => `data-act="deflang" data-k="${k}"`)}<p class="hint">Recommended mix: English everywhere, and Albanian with English for the posts from Prishtina. You can still choose per post.</p></div></header>
     <div class="index">${plan.config.weeks.map((g, w) => {
       const ps = plan.posts.filter(p => Math.ceil(p.day / 7) === w + 1 && show(p));
       return ps.length ? `<section aria-labelledby="w${w}"><header><h2 id="w${w}">${w + 1}</h2><div><p class="dates">${fmt(w * 7 + 1, { day: 'numeric', month: 'short' })} to ${fmt(w * 7 + 7, { day: 'numeric', month: 'short' })}</p><p>${esc(g)}</p></div></header>
-        <ol>${ps.map(p => `<li class="${state(p.day)}${p.day === now ? ' now' : ''}" style="--c:${(p.day - 1) % 7 + 1}"><a href="#post/${p.id}"><span class="d">${fmt(p.day, { weekday: 'short', day: 'numeric' })}</span><span class="t">${esc(p.title)}</span><span class="n">${done(p) ? 'Published' : nets(p).reverse().map(n => NET[n]).join(', ')}</span></a></li>`).join('')}</ol></section>` : '';
+        <ol>${ps.map(p => `<li class="${state(p.day)}${p.day === now ? ' now' : ''}" style="--c:${(p.day - 1) % 7 + 1}"><a href="#post/${p.id}"><span class="d">${fmt(p.day, { weekday: 'short', day: 'numeric' })}</span><span class="t">${esc(p.title)}</span><span class="n">${done(p) ? 'Published' : nets(p).reverse().map(n => NET[n]).join(', ') + { en: '', sq: ' · Albanian', both: ' · Albanian + English' }[langOf(p)]}</span></a></li>`).join('')}</ol></section>` : '';
     }).join('') || '<p>No posts match these filters.</p>'}</div>`;
 }
 
@@ -196,7 +242,7 @@ function simResult() {
 function viewMoney() {
   const c = plan.config.sim, a = simValues(), cur = S.sim.preset || 'steady', groups = [...new Set(c.inputs.map(i => i.group))];
   return `<header class="head"><h1>Money</h1><p class="stand">${esc(c.intro)}</p></header>
-    <div class="seg" role="group" aria-label="Scenario">${Object.entries(c.presets).map(([k, p]) => `<button data-act="preset" data-k="${k}" aria-pressed="${k === cur}">${esc(p.name)}</button>`).join('')}</div>
+    ${seg('Scenario', Object.fromEntries(Object.entries(c.presets).map(([k, p]) => [k, p.name])), cur, k => `data-act="preset" data-k="${k}"`)}
     <p class="note">${esc(c.presets[cur].note)}</p>
     <div class="sim"><div id="result">${simResult()}</div><form id="sim">${groups.map(g => `<fieldset><legend>${esc(g)}</legend>${c.inputs.filter(i => i.group === g).map(i => `<label><span>${esc(i.label)}</span><output>${show(i, a[i.key])}</output><input type="range" name="${i.key}" min="${i.min}" max="${i.max}" step="${i.step}" value="${a[i.key]}"><small>${esc(i.why)}</small></label>`).join('')}</fieldset>`).join('')}</form></div>
     <article class="doc ladder">${md(plan.docs.find(d => d.slug === 'ladder')?.md || '')}</article>`;
@@ -240,15 +286,25 @@ function render(keep) {
   // Moving between days keeps keyboard focus on the same control.
   if (!same && focusHref) { [...document.querySelectorAll('a')].find(a => a.textContent === focusHref)?.focus({ preventScroll: true }); focusHref = null; }
   shown = at;
+  loadMedia();
 }
 
+const byId = b => plan.posts.find(p => p.id === b.dataset.id);
 const acts = {
   skip: (_, e) => { e.preventDefault(); $('#main').focus(); },
-  copy: b => { const p = plan.posts.find(q => q.id === b.dataset.id), n = b.dataset.net; copy(n === 'reply' ? p.reply : text(p, n), n === 'reply' ? 'Reply copied' : `Copied for ${NET[n]}`); },
+  copy: b => { const p = plan.posts.find(q => q.id === b.dataset.id), n = b.dataset.net; copy(text(p, n), `Copied for ${NET[n]}`); },
+  lang: b => { S.langs[b.dataset.id] = b.dataset.k; editing = null; save(); render(); $(`.langs [data-k="${b.dataset.k}"]`).focus({ preventScroll: true }); },
+  deflang: b => { S.lang = b.dataset.k; save(); render(); $(`.deflang [data-k="${b.dataset.k}"]`).focus({ preventScroll: true }); },
+  imgprompt: b => { const p = byId(b); copy(imagePrompt(p, texts(p), plan.folder), 'Image prompt copied'); },
+  chgprompt: b => {
+    const p = byId(b), a = S.asks[p.id];
+    if (!a?.t?.trim()) { $('#ask').focus(); return toast('Write what you want to change first'); }
+    copy(changePrompt(p, texts(p), plan.folder, a.t.trim(), a.fresh, ['x', 'li'].some(n => mine(p, n))), 'Change prompt copied');
+  },
   edit: b => { editing = `${b.dataset.id}:${b.dataset.net}`; render(); $('#ed').focus({ preventScroll: true }); },
   canceledit: () => { editing = null; render(); },
-  saveedit: b => { S.edits[`${b.dataset.id}:${b.dataset.net}`] = $('#ed').value.trim(); save(); editing = null; render(); toast('Text saved'); },
-  reset: b => { delete S.edits[`${b.dataset.id}:${b.dataset.net}`]; save(); editing = null; render(); toast('Original restored'); },
+  saveedit: b => { const p = byId(b), n = b.dataset.net; S.edits[editKey(p, n)] = { t: $('#ed').value.trim(), was: original(p, n) }; save(); editing = null; render(); toast('Text saved'); },
+  reset: b => { delete S.edits[editKey(byId(b), b.dataset.net)]; save(); editing = null; render(); toast('Original restored'); },
   preset: b => { S.sim = { preset: b.dataset.k }; save(); render(); $(`[data-k="${b.dataset.k}"]`).focus({ preventScroll: true }); },
   sync: async () => { const code = toUrl(await squeeze(new TextEncoder().encode(JSON.stringify(S)), CompressionStream)); copy(`${location.origin}${location.pathname}#k=${encodeURIComponent(store.get('w91-key'))}&s=${code}`, 'Progress link copied'); },
   lock: () => { try { localStorage.removeItem('w91-key'); } catch {} location.reload(); },
@@ -269,12 +325,14 @@ document.addEventListener('change', e => {
       if (editing) { const v = $('#ed').value; render(); $('#ed').value = v; } else render();
       $(`[data-tick="${t.dataset.tick}"]`).focus({ preventScroll: true });
     }
-  } else if (t.dataset.filter) { filter[t.dataset.filter] = t.value; render(); $(`[data-filter="${t.dataset.filter}"]`).focus({ preventScroll: true }); }
+  } else if (t.dataset.fresh) { (S.asks[t.dataset.fresh] ??= {}).fresh = t.checked; save(); }
+  else if (t.dataset.filter) { filter[t.dataset.filter] = t.value; render(); $(`[data-filter="${t.dataset.filter}"]`).focus({ preventScroll: true }); }
   else if (t.id === 'logweek') { S.log.week = t.value; save(); render(); $('#logweek').focus({ preventScroll: true }); }
   else if (t.id === 'start' && t.value) { S.start = t.value; save(); render(); toast('First day changed'); }
 });
 document.addEventListener('input', e => {
   const t = e.target, form = t.form?.id;
+  if (t.dataset.ask) { (S.asks[t.dataset.ask] ??= {}).t = t.value; save(); }
   if (form === 'sim') {
     S.sim.values = { ...S.sim.values, [t.name]: +t.value }; save();
     t.parentElement.querySelector('output').textContent = show(plan.config.sim.inputs.find(x => x.key === t.name), +t.value);

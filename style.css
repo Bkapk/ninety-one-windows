@@ -90,6 +90,13 @@ aside { padding-top: clamp(2.25rem, 5vw, 4.25rem); } aside section { border-top:
 .count { color: var(--grey); } .count b { color: var(--ink); }
 .turn { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-top: 4rem; border-top: 1px solid var(--ink); padding-top: 1.1rem; font: 500 var(--s3)/1.2 var(--serif); } .turn a { text-decoration: none; } .turn a:hover { text-decoration: underline; } .turn a:last-child { text-align: right; } .turn a span { display: block; font: 400 var(--s0)/1.6 var(--sans); color: var(--grey); }
 
+.langs { margin-top: 2rem; } .langs + .versions { margin-top: 1.75rem; }
+.reply { margin-top: 1.5rem; border-top: 1px solid var(--hair); padding-top: 1rem; } .reply h3, .studio h2 { font: 700 var(--s1)/1.4 var(--sans); } .reply .text { font-size: 1.0625rem; margin-top: .75rem; } .version .reply .row { margin-top: 1rem; } .version > .check { margin: 0 0 1.25rem; }
+.studio { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(2rem, 4vw, 4rem); margin-top: 3.5rem; } .studio section { border-top: 1px solid var(--ink); padding-top: .8rem; min-width: 0; } .studio section > p:not(.hint) { margin: .5rem 0 1.25rem; } .studio textarea { margin-top: .6rem; } .studio .tick { margin-bottom: .5rem; }
+.hint { font-size: var(--s0); color: var(--grey); margin-top: .7rem; max-width: 60ch; } ::placeholder { color: var(--grey); opacity: 1; }
+.media { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1rem; margin-bottom: 1.25rem; } .media li:only-child { max-width: 340px; grid-column: 1 / -1; } .media img, .media video { display: block; width: 100%; border: 1px solid var(--hair); } .media a { display: inline-block; padding: .7rem 0; font-size: var(--s0); } .ph { font-size: var(--s0); color: var(--grey); }
+.deflang { margin-top: 1.75rem; } .deflang > p:first-child { font-size: var(--s0); color: var(--grey); margin-bottom: .3rem; }
+
 /* the plan as a contents page */
 .filters { display: flex; gap: 1rem; margin-top: 2rem; } .filters label { width: 210px; font-size: var(--s0); color: var(--grey); } .filters select { font-size: var(--s1); color: var(--ink); margin-top: .3rem; }
 .index > section { display: grid; grid-template-columns: minmax(190px, 1fr) 4.2fr; gap: 2rem; border-top: 1px solid var(--ink); padding: 0 0 2.75rem; }
@@ -156,9 +163,10 @@ input[type=range]:hover::-webkit-slider-thumb { background: var(--red); } input[
   .index a { display: grid; grid-template-columns: 4rem 1fr; gap: .15rem .5rem; min-height: 0; padding: .85rem 0; } .index a::before { inset: 0 auto 0 -.75rem; width: 1px; height: auto !important; background: none; } .index .half a::before { width: 3px; background: var(--ink); } .index .full a::before { width: 5px; background: var(--ink); } .index .now a::before { width: 5px; background: var(--red); }
   .index .n { grid-column: 2; }
   .book { gap: 2rem; padding-top: 1rem; } .book nav { display: flex; gap: 1.5rem; overflow-x: auto; border: 0; border-bottom: 1px solid var(--hair); margin: 0 calc(-1 * var(--edge)); padding: 0 var(--edge); } .book nav a { white-space: nowrap; border-bottom: 3px solid transparent; } .book nav a[aria-current] { border-color: var(--ink); }
+  .studio { grid-template-columns: minmax(0, 1fr); }
   .notes div { grid-template-columns: 1fr; gap: .2rem; }
   .marks { height: 30px; padding-right: 10%; } .marks .full { height: 26px; width: 2px; } .marks .half { height: 19px; } .marks .sel { height: 30px; width: 2px; } .marks i { height: 11px; } .marks .rest { height: 5px; }
   .text { font-size: 1.1875rem; } .doc { font-size: 1.125rem; } .doc blockquote { font-size: 1.5rem; }
 }
-@media (max-width: 480px) { .filters label { width: auto; flex: 1; } .cols, .line { grid-template-columns: 1fr 5.5rem 3.5rem; gap: .75rem; } .turn { font-size: 1.1875rem; } .seg { flex-direction: column; } .seg button { margin: 0 0 -1px; text-align: left; } .chart text { font-size: 26px; } .chart .mid { stroke-width: 5; } }
+@media (max-width: 480px) { .filters label { width: auto; flex: 1; } .cols, .line { grid-template-columns: 1fr 5.5rem 3.5rem; gap: .75rem; } .turn { font-size: 1.1875rem; } .v-money .seg { flex-direction: column; } .v-money .seg button { margin: 0 0 -1px; text-align: left; } .deflang .seg button { flex: 1 1 40%; margin-bottom: -1px; } .chart text { font-size: 26px; } .chart .mid { stroke-width: 5; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
